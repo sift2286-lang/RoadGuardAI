@@ -1,0 +1,9 @@
+streamlit==1.54.0
+streamlit-webrtc==0.64.5
+opencv-python-headless==4.10.0.84
+numpy==2.2.6
+pandas==2.2.3
+Pillow==11.1.0
+plotly==6.5.0
+ultralytics==8.3.240
+pyarrow==26.0.1

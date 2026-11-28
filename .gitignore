@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+data/raw/*.zip
+data/raw/Pothole Dataset/
+data/yolo/
+runs/
+__pycache__/
+yolo11n.pt
+.streamlit/
+*.log
+.streamlit/secrets.toml

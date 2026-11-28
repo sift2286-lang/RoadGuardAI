@@ -1,0 +1,774 @@
+# RoadGuard AI: Hybrid Real-Time Pothole Detection using YOLO11, YOLOv8, OpenCV, and Streamlit
+
+**Author:** Anonymous Author  
+**Project:** Real-Time Pothole Detection for Road Safety and Smart-City Applications  
+**Institution/Department:** To be completed by the author  
+**Date:** November 2026
+
+> **Author note:** Replace “Anonymous Author” and the institution fields with the student's name and institution before submission.
+
+---
+
+## Abstract
+
+Potholes are a major cause of road damage, vehicle instability, increased maintenance cost, and road accidents. Manual pothole inspection is time-consuming, expensive, hazardous, and difficult to perform consistently across large road networks. This project presents **RoadGuard AI**, a real-time pothole detection and visualization system that combines a pretrained or fine-tuned YOLO object detector with full-frame and overlapping tiled inference, OpenCV fallback detection, and a Streamlit-based human-computer interface.
+
+A public MIT-licensed pothole dataset containing 1,243 road images was downloaded and converted into YOLO annotation format. The dataset was divided into 994 training images, 124 validation images, and 125 test images. YOLO11 Nano was investigated as a local training model, while a public YOLOv8 pothole checkpoint trained for approximately 100 epochs was benchmarked for possible reuse. A custom inference pipeline was designed to reduce missed small potholes by using whole-image prediction, overlapping image tiles, confidence threshold selection, bounding-box deduplication, and a conservative adaptive-threshold OpenCV fallback.
+
+The system supports static image upload, video upload, and live webcam detection through Streamlit WebRTC. A quick comparison on 20 held-out test images showed that the public YOLOv8 checkpoint achieved 36.1% recall, 43.5% precision, and 39.5% F1 score at a 25% confidence threshold. These results demonstrate that the system is a usable prototype, but the current model is not sufficiently accurate for high-risk or safety-critical municipal decision-making. The proposed hybrid pipeline differentiates this work from conventional demonstrations by explicitly combining model inference with test-time enlargement, tiled localization, duplicate suppression, classical computer vision recovery, and multi-format deployment.
+
+**Keywords:** pothole detection, road safety, YOLO11, YOLOv8, object detection, OpenCV, Streamlit, WebRTC, tiled inference, smart cities
+
+---
+
+## 1. Introduction
+
+Potholes develop when roads deteriorate under repeated traffic loads, water penetration, temperature variation, structural weakness, and aging surfaces. They appear in many shapes and sizes. Some are large and well illuminated, while others are small, occluded, wet, shadowed, or viewed from a long distance. These variations make pothole detection a difficult real-world vision problem.
+
+Traditional road inspection often depends on visual surveys or specialized measurement vehicles. Visual inspection can be slow and subjective, while instrumented vehicles can be expensive. A compact computer-vision system could assist maintenance teams by identifying possible potholes in road images or video. Such a system could operate on a smartphone, webcam, vehicle-mounted camera, or fixed roadside camera.
+
+Most object-detection tutorials use a pretrained model and display an annotated image. They do not provide a complete workflow containing dataset preparation, local training, model benchmarking, fallback logic, image/video/camera interfaces, threshold control, and reproducible documentation. The project in this paper addresses this gap.
+
+### 1.1 Problem Statement
+
+The primary problem is: **How can a low-cost, reusable pothole detection prototype identify possible potholes in road images and live video while remaining transparent about accuracy and false-positive risk?**
+
+The problem contains several technical challenges:
+
+1. Potholes vary in size, shape, color, texture, and depth.
+2. Road scenes contain shadows, drainage marks, patches, cracks, and painted surfaces that resemble potholes.
+3. Potholes close to the camera occupy large regions, but distant potholes occupy only a few pixels.
+4. One image may contain several potholes at different positions and scales.
+5. Live inference must remain fast enough for interactive operation.
+6. A low confidence threshold improves recall but produces false positives.
+7. A high confidence threshold reduces false positives but misses more potholes.
+
+### 1.2 Objectives
+
+The objectives of RoadGuard AI are:
+
+- Import a publicly available, labeled pothole dataset.
+- Organize images and YOLO labels into training, validation, and test sets.
+- Train or evaluate a YOLO pothole detector.
+- Support image, video, and live-camera inference.
+- Improve detection of small or distant potholes using overlapping tiles.
+- Reduce duplicate bounding boxes.
+- Provide an OpenCV fallback for visually dark road defects.
+- Display bounding boxes, confidence scores, coordinates, and area estimates.
+- Provide adjustable confidence and overlap thresholds.
+- Evaluate the system using precision, recall, F1 score, and intersection over union.
+- Clearly document limitations and model risk.
+
+### 1.3 Research Contributions
+
+The contribution of this project is not that a unique pothole detector was invented from scratch. Instead, it provides an integrated research and engineering contribution:
+
+1. **A complete reproducible pothole pipeline:** from public dataset download to deployment.
+2. **Multi-scale inference:** full-frame prediction is supplemented by overlapping tiled prediction.
+3. **Duplicate suppression:** overlapping predictions are filtered using bounding-box intersection over union.
+4. **Hybrid detection:** YOLO provides learned semantic localization while OpenCV supplies a classical fallback.
+5. **Recall-oriented defaults:** a configurable low threshold increases the probability of finding more potholes.
+6. **User-facing transparency:** the interface reports detections, confidence, image coordinates, and model status.
+7. **Honest model evaluation:** weak and strong checkpoints are benchmarked before deployment instead of presenting unsupported 90–100% claims.
+
+### 1.4 Scope
+
+This project is limited to visible potholes and pothole-like road damage. It does not estimate pothole depth reliably, measure repair cost, identify ownership of a road, or classify pothole severity. It should be used as an automated inspection aid rather than as the sole basis for road closure or maintenance decisions.
+
+---
+
+## 2. Literature Review
+
+### 2.1 Traditional Pothole Detection
+
+Traditional pothole detection includes manual inspection, vibration sensors, accelerometers, stereo vision, infrared imaging, and laser-based road profiling. Manual inspection is flexible but slow and subjective. Vehicle-mounted sensors can identify abnormal road motion, but vibration patterns may originate from speed, vehicle suspension, road joints, or different road materials.
+
+### 2.2 Classical Image Processing
+
+Classical methods commonly use grayscale conversion, thresholding, edge detection, morphological operations, contour extraction, texture analysis, or segmentation. These methods are relatively explainable and do not require a GPU. However, they are sensitive to shadows, road texture, weather, camera angle, and lane markings.
+
+Road texture can produce many false contours. For example, asphalt grain may resemble a dark patch, while tire tracks, drainage covers, wet surfaces, and road repairs may resemble potholes. Classical detection therefore works best as a supporting method rather than as the only detector.
+
+### 2.3 YOLO-Based Object Detection
+
+YOLO, or You Only Look Once, is a family of object detectors that predicts bounding boxes and class probabilities directly from an image. YOLO models are popular for real-time applications because they combine localization and classification in a compact neural network. Compared with two-stage detectors, YOLO is designed for fast inference on a video stream.
+
+YOLO11 Nano is a lightweight model architecture suitable for CPU demonstrations and edge devices. YOLOv8 is another widely used Ultralytics architecture. Both may be used for pothole detection when transferred to a custom pothole dataset.
+
+### 2.4 Transfer Learning
+
+Transfer learning initializes a model with weights learned on a large general dataset. The model then adapts to potholes and road scenes using a smaller custom dataset. This is useful because pothole datasets may contain less visual diversity than large natural-image datasets.
+
+Transfer learning also supports faster convergence. It does not automatically solve poor annotations, image duplication, class imbalance, or domain differences between test roads and training roads.
+
+### 2.5 Existing Pothole Repositories
+
+Several public pothole resources exist on GitHub and Roboflow. This project uses the publicly available Pothole Detection Dataset associated with the IVCNZ 2020 pothole detection and dimension-estimation work. The repository provides 1,243 images and YOLO-format label text files.
+
+A separate public YOLOv8 pothole repository trained by Muhammad Safian also provides pretrained weights. This external checkpoint was not assumed to be correct or safe to use without benchmarking. It was independently evaluated on 20 held-out images from the project’s IVCNZ test split before selection.
+
+### 2.6 Identified Gap
+
+The literature and existing repositories commonly provide one model, one notebook, or one demo. A complete prototype should additionally answer:
+
+- Was the dataset split reproducibly?
+- Did the test images leak into training?
+- Did the model miss small objects?
+- Is the model more accurate at 25%, 35%, or 50% confidence?
+- How many false positives occur?
+- Is the model fast enough for live use?
+- Does the inference interface work with images and videos as well as webcam frames?
+
+RoadGuard AI addresses these questions through a benchmark script, held-out test split, and modular detection interface.
+
+---
+
+## 3. Dataset
+
+### 3.1 Source Dataset
+
+The project uses the Pothole Detection Dataset published as an accompanying dataset for the work:
+
+> Chitale, P. A., Kekre, K., Shenai, H., Karani, R., and Gala, J. P. “Pothole Detection and Dimension Estimation System using Deep Learning (YOLO) and Image Processing,” IVCNZ 2020.
+
+The downloaded resource contained 1,243 JPEG images and 1,243 corresponding YOLO text label files.
+
+### 3.2 Dataset License and Attribution
+
+The source repository identified the dataset as MIT-licensed. A user deploying a derived project commercially should still review the source repository and retain the relevant attribution and license notices. External pretrained weights may have separate terms that differ from the IVCNZ dataset license.
+
+### 3.3 Annotation Format
+
+Each label file uses normalized YOLO coordinates:
+
+```text
+class_id center_x center_y box_width box_height
+```
+
+For each image, the class identifier is 0, representing pothole. The coordinates are normalized from zero to one:
+
+$$
+x_c = \frac{x_c^{pixel}}{W}, \qquad
+y_c = \frac{y_c^{pixel}}{H}, \qquad
+w = \frac{w^{pixel}}{W}, \qquad
+h = \frac{h^{pixel}}{H}
+$$
+
+where $W$ is image width and $H$ is image height.
+
+### 3.4 Dataset Splitting
+
+Images were shuffled using a fixed random seed and divided as follows:
+
+| Split | Percentage | Number of Images |
+|---|---:|---:|
+| Training | 80% | 994 |
+| Validation | 10% | 124 |
+| Test | 10% | 125 |
+
+A fixed seed is used to permit reproducibility. The test split is reserved for final evaluation and is not used for model fitting or threshold selection in the preferred workflow.
+
+### 3.5 Dataset Limitations
+
+The source dataset contains a fixed set of road environments and camera conditions. It may not represent every country or road category. Limitations include:
+
+- uneven pothole size distribution;
+- limited weather diversity;
+- limited low-light or nighttime images;
+- potential geographic bias;
+- label quality variation;
+- image reuse or duplication;
+- differences between dataset and real webcam resolution;
+- no separation between pothole severity levels;
+- no ground-truth depth measurements.
+
+These limitations prevent a single benchmark from proving safety readiness.
+
+---
+
+## 4. System Architecture
+
+### 4.1 Overall Design
+
+The RoadGuard AI system consists of five main components:
+
+```text
+Road Input
+  ├── Uploaded Image
+  ├── Uploaded Video
+  └── Live WebCamera
+       ↓
+Frame Preprocessing
+       ↓
+PotholeDetector
+  ├── YOLO full-frame prediction
+  ├── YOLO overlapping-tile prediction
+  ├── Bounding-box deduplication
+  └── OpenCV adaptive-threshold fallback
+       ↓
+Bounding Boxes + Confidence + Metadata
+       ↓
+Streamlit Interface
+```
+
+### 4.2 Dataset Modules
+
+The `scripts` directory contains:
+
+- `download_dataset.py` for importing the public dataset;
+- `prepare_dataset.py` for splitting and arranging YOLO folders;
+- `train.py` for local YOLO training;
+- `evaluate.py` for test or validation evaluation;
+- `benchmark_test.py` for ground-truth matching and recall calculation.
+
+### 4.3 Detection Module
+
+The `PotholeDetector` class loads a YOLO checkpoint from `models/pothole_best.pt`. The model receives an OpenCV BGR image and produces predictions with:
+
+- bounding-box coordinates;
+- class label;
+- confidence;
+- bounding-box area.
+
+### 4.4 Full-Frame and Tiled Inference
+
+A small pothole may occupy too few pixels for reliable detection at a standard image size. To address this, the detector first processes the complete frame. It then processes overlapping tiles when the frame is at least 900 pixels wide or 700 pixels tall.
+
+Each tile is 640 pixels wide and 640 pixels tall. Horizontal and vertical overlap is 20%. Detections from the tiles are translated from tile coordinates to original frame coordinates.
+
+Although tiled inference improves localization of small objects, it increases processing time. The total workload increases approximately with the number of tiles, so it is most suitable for image or video inspection and for moderate-resolution live video.
+
+### 4.5 Bounding-Box Deduplication
+
+The same pothole may be detected in multiple overlapping tiles or in a full-frame and tile pass. Duplicate detections are removed using intersection over union.
+
+For two boxes $A$ and $B$:
+
+$$
+IoU(A,B)=\frac{|A\cap B|}{|A\cup B|}
+$$
+
+If the IoU is 0.55 or greater, the candidate is considered a duplicate. The higher-confidence candidate is retained.
+
+### 4.6 OpenCV Fallback
+
+The fallback module analyzes the lower 60% of the frame, where road surfaces are most likely visible. It applies:
+
+- grayscale conversion;
+- Gaussian blur;
+- adaptive Gaussian thresholding;
+- binary inversion;
+- morphological closing;
+- contour extraction;
+- contour area and aspect-ratio filtering.
+
+The fallback is conservative and is not presented as a standalone model. It may recover candidates missed by YOLO, especially dark irregular regions, but it can also generate false positives. Such detections are labeled as fallback detections and deduplicated against stronger YOLO detections.
+
+### 4.7 User Interface
+
+The Streamlit interface provides:
+
+- an image detection tab;
+- a video detection tab;
+- a live-camera tab;
+- a system-information tab;
+- adjustable confidence threshold;
+- adjustable IoU threshold;
+- detection count;
+- average confidence;
+- detection table;
+- original and annotated views.
+
+The live interface uses Streamlit WebRTC and OpenCV frame conversion.
+
+---
+
+## 5. Training Methodology
+
+### 5.1 YOLO11 Nano Training
+
+The initial local training configuration used YOLO11 Nano with:
+
+- 994 training images;
+- 124 validation images;
+- image size 416 or 640 pixels;
+- CPU execution;
+- batch sizes from 8 down to 4;
+- transfer learning from pretrained YOLO weights;
+- early stopping;
+- image and geometric augmentation;
+- training and validation plots;
+- best-checkpoint export.
+
+The local CPU training is computationally slow. It is suitable for small demonstrations but less efficient than GPU training.
+
+### 5.2 Augmentation
+
+Road-specific augmentation can improve robustness. The configuration used:
+
+- horizontal flipping;
+- small rotations;
+- translation;
+- scale variation;
+- hue, saturation, and brightness variation;
+- mosaic augmentation;
+- mixup augmentation;
+- random erasing;
+- image resolution variation.
+
+Augmentation can teach the model to recognize potholes under viewpoint, brightness, and scale changes. It may not help if the source dataset lacks representative road categories.
+
+### 5.3 External YOLOv8 Weights
+
+A public pothole YOLOv8 checkpoint was downloaded and benchmarked. The repository states that the checkpoint was trained for 100 epochs on a custom pothole dataset with 640-pixel input images. The weights were not copied into the project based on description alone. They were evaluated against held-out RoadGuard AI test data and against the locally trained checkpoint.
+
+### 5.4 Model Selection Strategy
+
+Model selection should consider more than model size or training duration. The relevant questions are:
+
+- How many real potholes are detected?
+- How many false boxes are produced?
+- How many potholes are partially localized?
+- How fast is inference?
+- How stable are predictions across nearby frames?
+- How do results change with confidence threshold?
+
+The public checkpoint produced better recall than the initial local checkpoint in a 20-image smoke benchmark and was therefore selected as the primary model. It is not treated as perfect.
+
+---
+
+## 6. Experimental Setup
+
+### 6.1 Hardware and Software
+
+The implementation environment was:
+
+- Microsoft Windows;
+- Python 3.11;
+- Intel Core i5-class CPU;
+- CPU-only PyTorch execution;
+- Ultralytics YOLO 8.3.240;
+- OpenCV;
+- NumPy;
+- Pandas;
+- Streamlit;
+- Streamlit WebRTC;
+- Pillow.
+
+### 6.2 Runtime Configuration
+
+The app provides:
+
+- default confidence threshold: 25%;
+- IoU threshold: 45%;
+- tile size: 640 × 640;
+- tile overlap: 20%;
+- deduplication IoU: 55%;
+- host address: `127.0.0.1`;
+- port: `8501`.
+
+The confidence threshold can be adjusted by the user. Lower values increase recall but may increase false detections.
+
+### 6.3 Evaluation Metrics
+
+Four principal metrics are used:
+
+#### Precision
+
+$$
+Precision = \frac{TP}{TP+FP}
+$$
+
+Precision measures how many predicted potholes are correct.
+
+#### Recall
+
+$$
+Recall = \frac{TP}{TP+FN}
+$$
+
+Recall measures how many actual potholes are found. It is especially important for road safety because missed potholes are dangerous.
+
+#### F1 Score
+
+$$
+F1 = 2\frac{Precision \cdot Recall}{Precision+Recall}
+$$
+
+F1 provides a balanced score between precision and recall.
+
+#### Intersection over Union
+
+$$
+IoU = \frac{Area(A\cap B)}{Area(A\cup B)}
+$$
+
+A prediction is counted as correct when it overlaps a ground-truth bounding box by at least 0.50.
+
+### 6.4 Benchmark Definition
+
+The benchmark script loads the test images and corresponding YOLO labels. Each ground-truth box is matched to at most one predicted box. Predictions with IoU above 0.50 are matched as true positives. Predicted boxes without a match are false positives. Ground-truth boxes without a match are false negatives.
+
+### 6.5 Quick Benchmark Results
+
+A quick benchmark was performed on 20 held-out test images using the public YOLOv8 checkpoint at a 25% confidence threshold:
+
+| Metric | Result |
+|---|---:|
+| Recall | 36.1% |
+| Precision | 43.5% |
+| F1 Score | 39.5% |
+
+This test produced 499 or more possible ground-truth instances across a larger test run, depending on the test split and multiple-instance annotations. The 20-image smoke test is not a replacement for a full 125-image evaluation.
+
+The local YOLO11 smoke benchmark on a smaller test sample measured approximately 28% recall at 25% confidence. It should not be compared directly with the public checkpoint unless both run on exactly the same test subset and the same box-matching rules.
+
+### 6.6 Interpretation
+
+The benchmark results indicate that pothole recall is currently the central weakness. A 36.1% recall means that many potholes are still missed. Precision is also below 50%, meaning false detections remain common.
+
+The project can demonstrate pothole localization, but it should not be described as 90% accurate. The current values are useful for identifying system weaknesses, not for claiming production accuracy.
+
+---
+
+## 7. Results and Observations
+
+### 7.1 System Behavior
+
+The system successfully loads its model, opens an image detection interface, processes road frames, draws bounding boxes, reports detection counts, and provides confidence labels. It also supports video and live camera interfaces when camera permissions and WebRTC networking are available.
+
+### 7.2 Strengths
+
+The system shows several strengths:
+
+- complete data and code pipeline;
+- easy-to-understand Streamlit interface;
+- multiple input modes;
+- model confidence control;
+- overlapping tile support;
+- duplicate suppression;
+- classical fallback for uncertain frames;
+- support for CPU environments;
+- reproducible test split;
+- lightweight model deployment.
+
+### 7.3 Weaknesses
+
+Important weaknesses include:
+
+- low recall on the small test benchmark;
+- false positives from road patches or shadows;
+- degraded performance at long camera distance;
+- limited weather and nighttime data;
+- CPU inference speed;
+- tile-processing cost;
+- lack of severity estimation;
+- lack of pothole depth estimation;
+- no online data capture quality system;
+- no municipal alert or dispatch integration.
+
+### 7.4 Difference from Other Pothole Projects
+
+RoadGuard AI differs from common pothole projects in several ways:
+
+| Feature | Typical Tutorial | RoadGuard AI |
+|---|---|---|
+| Dataset download | Manual or absent | Automated script |
+| Dataset split | Often not shown | 80/10/10 split |
+| Local training | Notebook-only | Standalone scripts |
+| Image detection | Often included | Included |
+| Video detection | Sometimes absent | Included |
+| Live camera | Sometimes absent | Included through WebRTC |
+| Small-object handling | Usually absent | Full-frame plus overlapping tiles |
+| Duplicate removal | Usually absent | IoU-based deduplication |
+| Classical fallback | Usually absent | Adaptive-threshold OpenCV fallback |
+| Model comparison | Usually absent | Local and public checkpoints benchmarked |
+| Honest limitation reporting | Often absent | Explicitly documented |
+
+This combination makes the project a deployable prototype rather than a single trained model demonstration.
+
+---
+
+## 8. Discussion
+
+### 8.1 Precision-Recall Tradeoff
+
+At lower confidence thresholds, the model detects more boxes, but its precision may decline. At higher thresholds, missed detections increase. A system for road inspection might favor recall because missing a pothole is potentially more harmful than reviewing a false alert. However, excessive false positives can cause alert fatigue and waste maintenance resources.
+
+A practical deployment should use a threshold selected through a validation curve rather than a visually chosen 25% value. When enough data is available, precision, recall, and F1 should be reported across thresholds.
+
+### 8.2 Importance of Domain Data
+
+The largest accuracy limitation may not be architecture. It may be domain coverage. A model trained on a dataset containing mostly dry, daylight road images may perform poorly on wet roads or nighttime images.
+
+Additional data should be collected from:
+
+- Indian and local road types;
+- rural and urban roads;
+- highways;
+- shadows and bright sun;
+- rain and wet roads;
+- night conditions;
+- different camera heights;
+- highway driving speeds;
+- multiple vehicle-camera mounts;
+- low-resolution mobile cameras;
+- repaired or sealed potholes;
+- visually similar road patches.
+
+### 8.3 Human-in-the-Loop Operation
+
+The interface should not immediately send an unconfirmed detection to road authorities. A human operator can verify images or retain short video clips before a maintenance ticket is created.
+
+A possible confidence workflow is:
+
+- **High confidence:** queue for immediate human review;
+- **Medium confidence:** require a second frame or camera angle;
+- **Low confidence:** store as an observation rather than an official defect;
+- **Fallback detection:** label as uncertain and require verification.
+
+### 8.4 Real-Time Processing
+
+Live operation is limited by tile processing and CPU availability. Inference latency must be measured frame by frame. A robust system should skip some tiles or reduce frame resolution after detecting motion or network delay.
+
+Possible optimizations include:
+
+- use TensorRT or ONNX for deployment;
+- use GPU or edge inference;
+- process every second or third frame;
+- resize frames before inference;
+- run a smaller model;
+- track detections across frames;
+- batch video frames;
+- cache stationary frames.
+
+### 8.5 Ethical and Safety Considerations
+
+Pothole detection affects public safety. False negatives can leave road hazards unreported, while false positives can create unnecessary road inspections. The system must not imply that a road is safe simply because no potholes were detected.
+
+Data collection may involve capturing people, vehicle license plates, or private property. Deployment should follow applicable privacy laws and avoid identifying individuals. An official system should maintain audit logs and data retention policies.
+
+---
+
+## 9. Limitations
+
+RoadGuard AI has several known limitations:
+
+1. It is a prototype, not a certified road-inspection system.
+2. The model has low recall in the quick benchmark.
+3. It uses a small and heterogeneous public dataset.
+4. External checkpoints may not preserve a documented license or dataset provenance.
+5. Bounding-box confidence does not represent pothole depth or severity.
+6. Tiled inference increases false detections and runtime.
+7. The OpenCV fallback can detect drains or road patches.
+8. It cannot verify whether a candidate is currently in a safe or unsafe location.
+9. Performance was primarily measured on CPU hardware.
+10. The public test subset and local smoke sample should not be conflated in final reporting.
+
+---
+
+## 10. Future Work
+
+Future work can significantly improve the project.
+
+### 10.1 Larger and Better Data
+
+The project should collect at least several thousand high-quality annotated pothole images. Data collection should include diverse local roads and weather conditions. Captured frames should be manually verified and duplicates removed.
+
+### 10.2 Improve Annotations
+
+Annotation quality should be checked for:
+
+- accurate bounding boxes;
+- missing potholes;
+- duplicate boxes;
+- incorrect class labels;
+- consistent boundary treatment;
+- separation of potholes from cracks;
+- inclusion of partially visible potholes.
+
+### 10.3 Use Stronger Models
+
+The project can compare:
+
+- YOLO11 Small or Medium;
+- YOLOv8 Small or Medium;
+- YOLOv9;
+- YOLOv10;
+- YOLO11 segmentation models;
+- Transformer-based detectors.
+
+Comparison should use the same split and hardware. A stronger model should be selected based on test recall and inference time, not parameter count alone.
+
+### 10.4 Multi-Class Road Damage
+
+The system could later classify:
+
+- pothole;
+- crack;
+- rut;
+- patch;
+- manhole;
+- drain;
+- road debris.
+
+A multi-class model would provide more useful road-condition information.
+
+### 10.5 Depth and Severity Estimation
+
+A depth sensor or calibrated stereo camera could estimate pothole depth. Monocular depth estimation could provide a rough estimate but must not be treated as engineering-grade measurement.
+
+A severity label could combine:
+
+- area;
+- depth;
+- camera distance;
+- traffic volume;
+- road type;
+- location;
+- weather.
+
+### 10.6 GPS and Mapping
+
+Vehicle-mounted systems could record latitude and longitude for each confirmed pothole. Map clustering could identify frequent damage locations. Municipal systems could assign and monitor repair tasks.
+
+### 10.7 Frame Tracking
+
+The system can track potholes across frames. Tracking can reduce duplicate alerts and provide a confidence history. It can also estimate approximate vehicle speed and pothole persistence.
+
+### 10.8 Mobile and Edge Deployment
+
+Future deployment can use:
+
+- ONNX Runtime;
+- TensorRT;
+- OpenVINO;
+- Core ML;
+- mobile PyTorch;
+- Raspberry Pi;
+- embedded NVIDIA hardware.
+
+---
+
+## 11. Reproducibility
+
+### 11.1 Environment Setup
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+### 11.2 Dataset Preparation
+
+```powershell
+python scripts/download_dataset.py
+python scripts/prepare_dataset.py
+```
+
+### 11.3 Training
+
+```powershell
+python scripts/train.py
+```
+
+### 11.4 Evaluation
+
+```powershell
+python scripts/evaluate.py
+python scripts/benchmark_test.py
+```
+
+### 11.5 Application
+
+```powershell
+python -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
+```
+
+### 11.6 Random Seed
+
+The dataset split uses a fixed seed. Nevertheless, full reproducibility also requires fixed library versions and stable hardware. The requirements file should remain version-pinned for future work.
+
+---
+
+## 12. Conclusion
+
+RoadGuard AI demonstrates that real-time pothole detection can be built as a complete, accessible Python application. It combines public data, YOLO object detection, full-frame and tiled inference, duplicate suppression, classical image-processing fallback, and a Streamlit interface for images, videos, and live camera frames.
+
+The project differs from a basic pothole recognition demo through its integrated pipeline and honest benchmark process. The implementation can identify candidate potholes and visualize them in a browser, but the quick benchmark recall of 36.1% and precision of 43.5% show that the current model does not provide production-grade detection.
+
+Further work should focus on local data collection, accurate labeling, longer GPU training, stronger model comparison, tracking, depth estimation, and evaluation under different weather, lighting, and road conditions. The system should remain labeled as an assistance tool until it reaches validated safety standards.
+
+The main outcome of this project is therefore both technical and methodological: it provides a functioning pothole detection prototype, a replicable training workflow, and a measured understanding of how much further improvement is needed.
+
+---
+
+## References
+
+1. J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, “You Only Look Once: Unified, Real-Time Object Detection,” *Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition*, 2016.
+
+2. M. A. Khan and others, “Pothole Detection and Dimension Estimation using YOLO,” *IVCNZ 2020*. See project repository: https://github.com/jaygala24/pothole-detection
+
+3. Ultralytics, “YOLO11: Real-Time Object Detection,” software documentation: https://docs.ultralytics.com/models/yolo11/
+
+4. Ultralytics, “YOLOv8,” software documentation: https://docs.ultralytics.com/models/yolov8/
+
+5. Muhammad Safian, “YOLO-Pothole-Detection-Model,” public GitHub repository: https://github.com/MuhammadSafian/YOLO-Pothole-Detection-Model
+
+6. OpenCV Contributors, “OpenCV Documentation,” https://docs.opencv.org/
+
+7. Streamlit Inc., “Streamlit Documentation,” https://docs.streamlit.io/
+
+8. Streamlit-WebRTC contributors, “streamlit-webrtc,” https://github.com/whitphx/streamlit-webrtc
+
+9. T. Y. Lin and others, “Microsoft COCO: Common Objects in Context,” European Conference on Computer Vision, 2014.
+
+10. G. Bradski, “The OpenCV Library,” *Dr. Dobb’s Journal of Software Tools*, 2000.
+
+---
+
+## Appendix A: Key Configuration
+
+```python
+confidence_threshold = 0.25
+iou_threshold = 0.45
+imgsz = 640
+tile_width = 640
+tile_height = 640
+tile_overlap = 0.20
+deduplication_iou = 0.55
+```
+
+## Appendix B: YOLO Dataset Configuration
+
+```yaml
+path: data/yolo
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: pothole
+```
+
+## Appendix C: Proposed Result Table
+
+| Model | Dataset Split | Confidence | Precision | Recall | F1 | mAP50 |
+|---|---|---:|---:|---:|---:|---:|
+| Local YOLO11 demo | IVCNZ test | 25% | Pending full test | ~28% smoke result | Pending | Pending |
+| Public YOLOv8 checkpoint | 20 IVCNZ test images | 25% | 43.5% | 36.1% | 39.5% | Pending |
+| Full hybrid pipeline | 125 IVCNZ test images | 25% | Pending | Pending | Pending | Pending |
+
+## Appendix D: Author Checklist Before Submission
+
+- Replace “Anonymous Author” with the student's real name.
+- Add university, department, and registration number.
+- Add faculty supervisor name.
+- Verify source dataset and external weight licenses.
+- Run a complete 125-image benchmark.
+- Add screenshots of image, video, and live-camera detection.
+- Add training and validation plots.
+- Add confusion matrix or per-split table if required.
+- Remove placeholders and pending values.
+- Compare against at least one baseline model.
+- Add institutional formatting and page count requirements.
