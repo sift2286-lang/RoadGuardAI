@@ -173,7 +173,6 @@ with video_tab:
 
         @st.fragment(
             run_every=0.25 if st.session_state.get("video_analysis_running", False) else None,
-            key="video-detection",
         )
         def render_video_frames():
             if st.session_state.get("video_analysis_running", False):
