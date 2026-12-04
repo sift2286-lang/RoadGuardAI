@@ -160,7 +160,7 @@ http://127.0.0.1:8501
 
 ## Streamlit Community Cloud
 
-When deploying or editing the app on Community Cloud, select **Python 3.11** in **Advanced settings**. Community Cloud's Python-version setting is configured in the deployment UI.
+When deploying or editing the app on Community Cloud, select **Python 3.11** in **Advanced settings**. Community Cloud's Python-version setting is configured in the deployment UI. The root `packages.txt` installs `libgl1`, which the Linux `opencv-python` wheel needs to import `cv2`.
 
 ## Using the System
 
