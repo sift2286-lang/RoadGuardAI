@@ -166,7 +166,7 @@ Upload a JPG, PNG, or WebP road image to view pothole bounding boxes and confide
 
 ### Video Detection
 
-Upload an MP4, AVI, MOV, or MKV road video. Adjust the frame-processing interval and click **Start video analysis**.
+Upload an MP4, AVI, MOV, or MKV road video. By default, every frame is analyzed; adjust the frame-processing interval to skip frames if needed. Click **Start video analysis** to begin. Use **Stop video analysis** to stop early; per-frame pothole counts and detection details can be downloaded as CSV.
 
 ### Live Camera
 
