@@ -158,6 +158,10 @@ Open:
 http://127.0.0.1:8501
 ```
 
+## Streamlit Community Cloud
+
+The project targets Python 3.11 (`runtime.txt`). When deploying or editing the app on Community Cloud, select **Python 3.11** in **Advanced settings** as well; the Cloud Python-version setting is configured in the deployment UI.
+
 ## Using the System
 
 ### Image Detection
